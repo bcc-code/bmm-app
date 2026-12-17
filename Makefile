@@ -1,6 +1,6 @@
 # BMM App Development Makefile
 
-.PHONY: help dev-android build-android clean-android restore list-emulators start-emulator install-android check-sdk clean-emulator stop-emulator dev-clean quick-build
+.PHONY: help dev-android build-android clean-android restore list-emulators start-emulator install-android check-sdk clean-emulator stop-emulator dev-clean quick-build check-ios-outlets
 
 # Default target
 help:
@@ -17,6 +17,7 @@ help:
 	@echo "  make stop-emulator   - Stop running emulator"
 	@echo "  make dev-clean       - Clean emulator then build and deploy"
 	@echo "  make quick-build     - Fast build without emulator management"
+	@echo "  make check-ios-outlets - Verify XIB outlet types match designer declarations"
 
 # Configuration
 ANDROID_PROJECT = BMM.UI.Android/BMM.UI.Droid.csproj
@@ -164,3 +165,9 @@ clean-emulator: stop-emulator
 
 # Alternative development target that cleans emulator first
 dev-clean: clean-emulator dev-android
+
+# Verify every [Outlet] in a *.designer.cs can hold what its .xib instantiates.
+# A declared type more derived than the XIB's class is an invalid downcast that
+# aborts the app while the nib loads (see Tools/CheckIosOutlets/check-ios-outlets.py).
+check-ios-outlets:
+	@python3 Tools/CheckIosOutlets/check-ios-outlets.py BMM.UI.iOS

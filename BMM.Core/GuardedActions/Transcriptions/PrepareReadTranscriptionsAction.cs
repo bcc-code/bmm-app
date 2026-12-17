@@ -50,7 +50,7 @@ public class PrepareReadTranscriptionsAction
     
     protected override async Task Execute(ITrackModel track)
     {
-        var response = await _tracksClient.GetTranscriptions(track.Id);
+        var transcriptions = await _tracksClient.GetTranscriptions(track.Id) ?? new List<Transcription>();
 
         var titleConverter = new TrackToTitleValueConverter();
         string trackTitle = (string)titleConverter.Convert(track,
@@ -63,11 +63,11 @@ public class PrepareReadTranscriptionsAction
         if (track.IsSong())
             items.Add(new TranscriptionHeaderPO(trackTitle, PrepareSubtitle(track), DataContext.HeaderClickedCommand));
 
-        DataContext.LyricsLink = await _getLyricsLinkAction.ExecuteGuarded(track);
-        DataContext.HasTimeframes = response.Last().End != 0;
+        DataContext.LyricsLink = await _getLyricsLinkAction.ExecuteGuarded(track) ?? LyricsLink.Empty;
+        DataContext.HasTimeframes = transcriptions.Count > 0 && transcriptions[^1].End != 0;
         DataContext.IsAutoTranscribed = track.Subtype.IsNoneOf(TrackSubType.Singsong, TrackSubType.Song);
         DataContext.HeaderText = GetHeaderText();
-        items.AddRange(_transcriptionPOFactory.Create(response, (Track)DataContext.Track, DataContext.HasTimeframes));
+        items.AddRange(_transcriptionPOFactory.Create(transcriptions, (Track)DataContext.Track, DataContext.HasTimeframes));
         DataContext.Transcriptions.ReplaceWith(items);
     }
 
@@ -76,7 +76,7 @@ public class PrepareReadTranscriptionsAction
         if (DataContext.IsAutoTranscribed)
             return _languageBinder[Translations.HighlightedTextTrackViewModel_AutoTranscribed];
 
-        switch (DataContext.LyricsLink.LyricsLinkType)
+        switch (DataContext.LyricsLink?.LyricsLinkType)
         {
             case LyricsLinkType.SongTreasures:
                 return _languageBinder[Translations.ReadTranscriptionViewModel_SongTreasures];

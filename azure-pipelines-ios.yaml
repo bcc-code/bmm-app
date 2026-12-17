@@ -231,6 +231,10 @@ steps:
         **/bin
         **/obj
     
+  - bash: |
+      python3 Tools/CheckIosOutlets/check-ios-outlets.py BMM.UI.iOS
+    displayName: 'Verify XIB outlet types match designer declarations'
+
   - task: DotNetCoreCLI@2
     displayName: 'Build .NET for iOS solution BMM.UI.iOS/BMM.UI.iOS.csproj'
     inputs:

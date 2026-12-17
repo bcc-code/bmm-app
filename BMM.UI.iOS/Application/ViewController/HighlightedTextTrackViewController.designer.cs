@@ -14,7 +14,7 @@ namespace BMM.UI.iOS
 	partial class HighlightedTextTrackViewController
 	{
 		[Outlet]
-		BMM.UI.iOS.DownloadButton AddToButton { get; set; }
+		UIKit.UIButton AddToButton { get; set; }
 
 		[Outlet]
 		UIKit.NSLayoutConstraint BottomFloatingLayoutToBottomConstraint { get; set; }
