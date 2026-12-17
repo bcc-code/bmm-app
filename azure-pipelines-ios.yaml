@@ -245,11 +245,14 @@ steps:
       projects: 'BMM.UI.iOS/BMM.UI.iOS.csproj'
       arguments: '-c Release /p:Platform="iPhone" /p:ArchiveOnBuild=true'
 
-  - task: ArchiveFiles@1
-    displayName: 'Create dSYM archive with symbols '
+  - task: ArchiveFiles@2
+    displayName: 'Create dSYM archive with symbols'
     inputs:
-      rootFolder: 'BMM.UI.iOS/bin/iPhone/Release/net10.0-ios/ios-arm64/BMM.app.dSYM'
+      rootFolderOrFile: 'BMM.UI.iOS/bin/iPhone/Release/net10.0-ios/ios-arm64/BMM.app.dSYM'
+      includeRootFolder: true
+      archiveType: 'zip'
       archiveFile: '$(Build.ArtifactStagingDirectory)/BMM.app.dSYM.zip'
+      replaceExistingArchive: true
 
   - task: CopyFiles@2
     displayName: 'Copy Files to: $(build.artifactstagingdirectory)'
