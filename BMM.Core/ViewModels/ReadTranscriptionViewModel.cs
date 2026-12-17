@@ -27,7 +27,7 @@ public class ReadTranscriptionViewModel : PlayerBaseViewModel, IMvxViewModel<Tra
     private readonly IAnalytics _analytics;
     private MiniPlayerTrackInfoProvider _miniPlayerTrackInfoProvider;
     private bool _initialized;
-    private LyricsLink _lyricsLink;
+    private LyricsLink _lyricsLink = LyricsLink.Empty;
     private string _headerText;
     private bool _isAutoTranscribed;
 
@@ -45,10 +45,15 @@ public class ReadTranscriptionViewModel : PlayerBaseViewModel, IMvxViewModel<Tra
         _adjustHighlightedTranscriptionsAction.AttachDataContext(this);
         HeaderClickedCommand = new ExceptionHandlingCommand(() =>
         {
-            if (IsAutoTranscribed || LyricsLink.LyricsLinkType == LyricsLinkType.None)
+            var lyricsLink = LyricsLink;
+
+            if (IsAutoTranscribed
+                || lyricsLink == null
+                || lyricsLink.LyricsLinkType == LyricsLinkType.None
+                || string.IsNullOrEmpty(lyricsLink.Link))
                 return Task.CompletedTask;
-            
-            uriOpener.OpenUri(new Uri(LyricsLink.Link));
+
+            uriOpener.OpenUri(new Uri(lyricsLink.Link));
             return Task.CompletedTask;
         });
     }
