@@ -8,6 +8,19 @@ using BMM.Api.Framework;
 
 namespace BMM.Core.Implementations.Caching
 {
+    /// <summary>
+    /// Adapter over the Akavache blob cache.
+    /// </summary>
+    /// <remarks>
+    /// Akavache assigns its SQLite operation queue only on the last line of a successful
+    /// initialization, and every operation checks that queue for null *before* awaiting the
+    /// initializer. A cache whose initialization failed or has not finished therefore throws
+    /// "There is not a valid operation queue" instead of waiting, and because the initializer is a
+    /// cached PublishLast observable it never recovers for the lifetime of the instance.
+    ///
+    /// None of that should take a feature down with it. Reading and writing the cache is an
+    /// optimisation, so when the cache is unusable we degrade to talking to the API directly.
+    /// </remarks>
     public class LocalStorageCache : ICache
     {
         private readonly IBlobCache _blobCache;
@@ -19,40 +32,61 @@ namespace BMM.Core.Implementations.Caching
             _logger = logger;
         }
 
-        public Task Clear()
+        public async Task Clear()
         {
-            return Track(nameof(Clear),
-                async () =>
+            try
+            {
+                var keys = await _blobCache.GetAllKeys();
+                foreach (var key in keys.Where(k => k.StartsWith("ClientCache|")))
                 {
-                    var keys = await _blobCache.GetAllKeys();
-                    foreach (var key in keys.Where(k => k.StartsWith("ClientCache|")))
-                    {
-                        await _blobCache.Invalidate(key);
-                    }
-                });
+                    await _blobCache.Invalidate(key);
+                }
+            }
+            catch (Exception exception) when (BlobCacheDiagnostics.IsDeadOperationQueue(exception))
+            {
+                // Nothing readable to clear.
+                LogDeadOperationQueue(nameof(Clear), exception);
+            }
         }
 
-        public Task<CachedItem<T>> GetOrFetchObject<T>(string key, Func<Task<T>> fetchFunc, DateTimeOffset? absoluteExpiration = null)
+        public async Task<CachedItem<T>> GetOrFetchObject<T>(string key, Func<Task<T>> fetchFunc, DateTimeOffset? absoluteExpiration = null)
         {
-            return Track(nameof(GetOrFetchObject),
-                () => _blobCache.GetOrFetchObject(key,
-                        async () => CachedItem<T>.New(await fetchFunc.Invoke()),
+            CachedItem<T> fetched = null;
+
+            try
+            {
+                return await _blobCache
+                    .GetOrFetchObject(key,
+                        async () =>
+                        {
+                            fetched = CachedItem<T>.New(await fetchFunc.Invoke());
+                            return fetched;
+                        },
                         absoluteExpiration)
-                    .ToTask());
+                    .ToTask();
+            }
+            catch (Exception exception) when (BlobCacheDiagnostics.IsDeadOperationQueue(exception))
+            {
+                LogDeadOperationQueue(nameof(GetOrFetchObject), exception);
+
+                // Akavache falls back to the fetch function when the read fails and then throws again
+                // while persisting the result, so the value is usually already in hand.
+                return fetched ?? CachedItem<T>.New(await fetchFunc.Invoke());
+            }
         }
 
-        public Task UpdateItem<T>(string key, CachedItem<T> item)
+        public async Task UpdateItem<T>(string key, CachedItem<T> item)
         {
             // InsertObject overwrites, so no invalidation is needed. The previous InvalidateObject<T>
             // call was also targeting the wrong entry: Akavache prefixes object keys by type, and the
             // value stored here is a CachedItem<T>, not a T. It only cost an extra queue operation
             // that could fail.
-            return Track(nameof(UpdateItem), () => _blobCache.InsertObject(key, item).ToTask());
+            await TryWrite(nameof(UpdateItem), () => _blobCache.InsertObject(key, item).ToTask());
         }
 
-        public Task<T> GetObject<T>(string key)
+        public async Task<T> GetObject<T>(string key)
         {
-            return Track(nameof(GetObject), () => _blobCache.GetObject<T>(key).ToTask());
+            return await _blobCache.GetObject<T>(key);
         }
 
         public async Task<T> GetObjectSafe<T>(string key, T defaultValue)
@@ -61,7 +95,7 @@ namespace BMM.Core.Implementations.Caching
 
             try
             {
-                result = await GetObject<T>(key);
+                result = await _blobCache.GetObject<T>(key);
             }
             catch
             {
@@ -71,55 +105,51 @@ namespace BMM.Core.Implementations.Caching
             return result;
         }
 
-        public Task InsertObject<T>(string key, T obj)
+        public async Task InsertObject<T>(string key, T obj)
         {
-            return Track(nameof(InsertObject), () => _blobCache.InsertObject(key, obj).ToTask());
+            await TryWrite(nameof(InsertObject), () => _blobCache.InsertObject(key, obj).ToTask());
         }
 
-        public Task Invalidate(string key)
+        public async Task Invalidate(string key)
         {
-            return Track(nameof(Invalidate), () => _blobCache.Invalidate(key).ToTask());
+            await TryWrite(nameof(Invalidate), () => _blobCache.Invalidate(key).ToTask());
         }
 
-        public Task<bool> ContainsKeys(params string[] keys)
-        {
-            return Track(nameof(ContainsKeys),
-                async () =>
-                {
-                    var allKeys = await _blobCache.GetAllKeys();
-                    return keys.All(k => allKeys.Contains(k));
-                });
-        }
-
-        private async Task<TResult> Track<TResult>(string operation, Func<Task<TResult>> action)
+        public async Task<bool> ContainsKeys(params string[] keys)
         {
             try
             {
-                return await action.Invoke();
+                var allKeys = await _blobCache.GetAllKeys();
+                return keys.All(k => allKeys.Contains(k));
             }
             catch (Exception exception) when (BlobCacheDiagnostics.IsDeadOperationQueue(exception))
             {
-                LogDeadOperationQueue(operation, exception);
-                throw;
-            }
-        }
-
-        private async Task Track(string operation, Func<Task> action)
-        {
-            try
-            {
-                await action.Invoke();
-            }
-            catch (Exception exception) when (BlobCacheDiagnostics.IsDeadOperationQueue(exception))
-            {
-                LogDeadOperationQueue(operation, exception);
-                throw;
+                LogDeadOperationQueue(nameof(ContainsKeys), exception);
+                return false;
             }
         }
 
         /// <summary>
-        /// Once Akavache loses its operation queue every later write fails too, so the first occurrence
-        /// is the only one that says anything about the cause. Record the app lifecycle alongside it.
+        /// Writing to the cache is best effort. Losing a write costs a later cache miss, while letting
+        /// it throw used to fail whatever the caller was doing even though its data had already been
+        /// fetched successfully.
+        /// </summary>
+        private async Task TryWrite(string operation, Func<Task> write)
+        {
+            try
+            {
+                await write.Invoke();
+            }
+            catch (Exception exception) when (BlobCacheDiagnostics.IsDeadOperationQueue(exception))
+            {
+                LogDeadOperationQueue(operation, exception);
+            }
+        }
+
+        /// <summary>
+        /// Once Akavache loses its operation queue every later operation fails too, so the first
+        /// occurrence is the only one that says anything about the cause. Record the app lifecycle
+        /// alongside it.
         /// </summary>
         private void LogDeadOperationQueue(string operation, Exception exception)
         {
@@ -127,7 +157,7 @@ namespace BMM.Core.Implementations.Caching
 
             _logger.Error(
                 nameof(LocalStorageCache),
-                $"Akavache operation queue is gone during {operation}. {lifecycle}",
+                $"Akavache operation queue is unavailable during {operation}, continuing without cache. {lifecycle}",
                 exception);
         }
     }
