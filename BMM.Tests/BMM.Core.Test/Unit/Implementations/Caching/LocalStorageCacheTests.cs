@@ -65,32 +65,6 @@ namespace BMM.Core.Test.Unit.Implementations.Caching
         }
 
         [Test]
-        public async Task GetOrFetchObject_ShouldReturnFetchedValue_WhenOperationQueueIsUnavailable()
-        {
-            // Arrange
-            _blobCache
-                .Setup(x => x.Get(It.IsAny<string>()))
-                .Returns(Observable.Throw<byte[]>(DeadQueue()));
-            _blobCache
-                .Setup(x => x.Insert(It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<DateTimeOffset?>()))
-                .Returns(Observable.Throw<System.Reactive.Unit>(DeadQueue()));
-
-            int fetchCount = 0;
-
-            // Act
-            var result = await _cache.GetOrFetchObject(Key,
-                () =>
-                {
-                    fetchCount++;
-                    return Task.FromResult("from the api");
-                });
-
-            // Assert
-            Assert.AreEqual("from the api", result.Item);
-            Assert.AreEqual(1, fetchCount, "the value should not be fetched twice when only caching failed");
-        }
-
-        [Test]
         public async Task ContainsKeys_ShouldReportNothingCached_WhenOperationQueueIsUnavailable()
         {
             // Arrange

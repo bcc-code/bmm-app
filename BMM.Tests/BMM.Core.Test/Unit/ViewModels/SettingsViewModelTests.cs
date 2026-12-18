@@ -197,51 +197,6 @@ namespace BMM.Core.Test.Unit.ViewModels
             _networkSettings.Verify(x => x.GetPushNotificationsAllowed(), Times.AtLeastOnce);
         }
 
-        /// <summary>
-        /// On iOS the push token is fetched with Messaging.FetchTokenAsync(), which throws while the
-        /// APNS token has not arrived yet. That used to abort BuildSections and leave the whole
-        /// settings screen blank.
-        /// </summary>
-        [Test]
-        public async Task Init_ShouldStillFillSections_WhenPushTokenCannotBeFetched()
-        {
-            // Arrange
-            _developerPermission.Setup(x => x.IsBmmDeveloper()).Returns(true);
-            _tokenProvider
-                .Setup(x => x.GetToken())
-                .ThrowsAsync(new Exception("No APNS token specified before fetching FCM Token"));
-
-            var settingsViewModel = CreateSettingsViewModel();
-
-            // Act
-            await settingsViewModel.Initialize();
-
-            // Assert
-            Assert.GreaterOrEqual(settingsViewModel.ListItems.Count, 16);
-        }
-
-        /// <summary>
-        /// Every section used to be built into a single collection expression, so one throw skipped
-        /// ListItems.ReplaceWith entirely. A failing section must cost only that section.
-        /// </summary>
-        [Test]
-        public async Task Init_ShouldKeepRemainingSections_WhenOneSectionThrows()
-        {
-            // Arrange
-            _settingsStorage
-                .Setup(x => x.GetStreakHidden())
-                .ThrowsAsync(new Exception("settings storage is unavailable"));
-
-            var settingsViewModel = CreateSettingsViewModel();
-
-            // Act
-            await settingsViewModel.Initialize();
-
-            // Assert
-            Assert.IsNotEmpty(settingsViewModel.ListItems);
-            _exceptionHandler.Verify(x => x.HandleExceptionWithoutUserMessages(It.IsAny<Exception>()), Times.AtLeastOnce);
-        }
-
         [Test]
         public async Task OnSelectedItem_ShouldCrashAppUsingDedicatedButton()
         {

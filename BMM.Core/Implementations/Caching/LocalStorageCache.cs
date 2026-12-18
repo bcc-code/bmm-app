@@ -49,30 +49,19 @@ namespace BMM.Core.Implementations.Caching
             }
         }
 
-        public async Task<CachedItem<T>> GetOrFetchObject<T>(string key, Func<Task<T>> fetchFunc, DateTimeOffset? absoluteExpiration = null)
+        /// <summary>
+        /// This path needs no protection of its own. Akavache's GetOrFetchObject catches a failing read
+        /// and falls through to the fetch function, and it never subscribes the observable returned by
+        /// the insert that follows, so an unusable cache cannot surface here. That is why loading a
+        /// screen for the first time kept working while pull-to-refresh, which writes through
+        /// <see cref="UpdateItem{T}"/>, did not.
+        /// </summary>
+        public Task<CachedItem<T>> GetOrFetchObject<T>(string key, Func<Task<T>> fetchFunc, DateTimeOffset? absoluteExpiration = null)
         {
-            CachedItem<T> fetched = null;
-
-            try
-            {
-                return await _blobCache
-                    .GetOrFetchObject(key,
-                        async () =>
-                        {
-                            fetched = CachedItem<T>.New(await fetchFunc.Invoke());
-                            return fetched;
-                        },
-                        absoluteExpiration)
-                    .ToTask();
-            }
-            catch (Exception exception) when (BlobCacheDiagnostics.IsDeadOperationQueue(exception))
-            {
-                LogDeadOperationQueue(nameof(GetOrFetchObject), exception);
-
-                // Akavache falls back to the fetch function when the read fails and then throws again
-                // while persisting the result, so the value is usually already in hand.
-                return fetched ?? CachedItem<T>.New(await fetchFunc.Invoke());
-            }
+            return _blobCache.GetOrFetchObject(key,
+                    async () => CachedItem<T>.New(await fetchFunc.Invoke()),
+                    absoluteExpiration)
+                .ToTask();
         }
 
         public async Task UpdateItem<T>(string key, CachedItem<T> item)
