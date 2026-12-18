@@ -15,9 +15,16 @@ namespace BMM.Core.Implementations
             _userStorage = userStorage;
         }
 
+        /// <summary>
+        /// Roles are only filled in by <see cref="PostLoginActions.CurrentUserLoader"/> from the API response;
+        /// the OIDC claims path never sets them. A user stored without roles must read as "no permissions"
+        /// rather than throwing on every permission check.
+        /// </summary>
+        private IEnumerable<string> Roles => User?.Roles ?? Enumerable.Empty<string>();
+
         public bool IsFeaturePreviewEnabled()
         {
-            return User != null && (User.Roles.Contains("ROLE_FEATURE_PREVIEW") || User.Roles.Contains("ROLE_ADMINISTRATOR"));
+            return Roles.Contains("ROLE_FEATURE_PREVIEW") || Roles.Contains("ROLE_ADMINISTRATOR");
         }
 
         public bool IsBmmDeveloper()
@@ -26,7 +33,7 @@ namespace BMM.Core.Implementations
                 return true;
             #endif
 
-            return User != null && User.Roles.Contains("ROLE_ADMINISTRATOR");
+            return Roles.Contains("ROLE_ADMINISTRATOR");
         }
     }
 }

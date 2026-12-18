@@ -205,16 +205,34 @@ namespace BMM.Core.ViewModels
 
         private async Task BuildSections()
         {
-            var items = new List<List<IListItem>>
+            var sectionBuilders = new (string Name, Func<Task<List<IListItem>>> Build)[]
             {
-                await BuildProfileSection(),
-                await BuildHomeScreenSection(),
-                await BuildPlaybackSection(),
-                await BuildGeneralSection(),
-                await BuildAboutSection()
+                (nameof(BuildProfileSection), BuildProfileSection),
+                (nameof(BuildHomeScreenSection), BuildHomeScreenSection),
+                (nameof(BuildPlaybackSection), BuildPlaybackSection),
+                (nameof(BuildGeneralSection), BuildGeneralSection),
+                (nameof(BuildAboutSection), BuildAboutSection)
             };
 
-            ListItems.ReplaceWith(items.SelectMany(x => x).ToList());
+            var items = new List<IListItem>();
+
+            foreach (var (name, build) in sectionBuilders)
+            {
+                try
+                {
+                    items.AddRange(await build());
+                }
+                catch (Exception exception)
+                {
+                    // Previously every section was built into one collection expression, so a single
+                    // throw skipped ListItems.ReplaceWith entirely and rendered the whole settings
+                    // screen blank with nothing explaining why. Losing one section is recoverable.
+                    _exceptionHandler.HandleExceptionWithoutUserMessages(
+                        new Exception($"Could not build settings section {name}", exception));
+                }
+            }
+
+            ListItems.ReplaceWith(items);
         }
         
         private async Task<List<IListItem>> BuildProfileSection()
@@ -490,12 +508,29 @@ namespace BMM.Core.ViewModels
 
             if (_developerPermission.IsBmmDeveloper())
             {
-                var firebaseToken = await _tokenProvider.GetToken();
+                // On iOS this is Messaging.FetchTokenAsync(), which throws while the APNS token has not
+                // arrived yet ("No APNS token specified before fetching FCM Token"). A diagnostic row for
+                // developers must never be able to take the whole settings list down with it.
+                string firebaseToken;
+                try
+                {
+                    firebaseToken = await _tokenProvider.GetToken();
+                }
+                catch (Exception exception)
+                {
+                    _exceptionHandler.HandleExceptionWithoutUserMessages(exception);
+                    firebaseToken = null;
+                }
+
                 items.Add(new SelectableListItem
                 {
                     Title = FirebaseTokenItemTitle,
-                    Text = firebaseToken,
-                    OnSelected = new MvxCommand(() => _clipboard.CopyToClipboard(firebaseToken, FirebaseTokenItemTitle))
+                    Text = firebaseToken ?? "Not available yet",
+                    OnSelected = new MvxCommand(() =>
+                    {
+                        if (firebaseToken != null)
+                            _clipboard.CopyToClipboard(firebaseToken, FirebaseTokenItemTitle);
+                    })
                 });
             }
 

@@ -118,6 +118,8 @@ namespace BMM.Core
             Registrations.Start(GlobalConstants.ApplicationName);
             BlobCache.ApplicationName = GlobalConstants.PackageName;
 
+            BlobCacheDiagnostics.Start();
+
             SetupLanguageBinder();
             
             Mvx.IoCProvider.LazyConstructAndRegisterSingleton<IRememberedQueueService, RememberedQueueService>();
