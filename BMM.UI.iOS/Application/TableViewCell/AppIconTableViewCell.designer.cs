@@ -14,7 +14,7 @@ namespace BMM.UI.iOS
 	partial class AppIconTableViewCell
 	{
 		[Outlet]
-		FFImageLoading.Cross.MvxCachedImageView IconImageView { get; set; }
+		UIKit.UIImageView IconImageView { get; set; }
 
 		[Outlet]
 		UIKit.UIImageView IsSelectedImage { get; set; }
